@@ -24,8 +24,8 @@ def probe(data: bytes, ffmpeg: str):
         err = r.stderr or ""
         m = re.search(r"Stream #\d+:\d+.*?: Audio: (.+?), (\d+) Hz", err)
         desc = m.group(1).strip() if m else "?"
-        mch = re.search(r"(\d+) channels?\b", err)
-        ch = mch.group(1) if mch else "?"
+        mch = re.search(r"Hz,\s*([^,]+)", err)   # 声道布局: stereo/mono/12 channels/5.1(side)…
+        ch = mch.group(1).strip() if mch else "?"
         d = subprocess.run([ffmpeg, "-v", "error", "-i", tmp, "-f", "null", "-"],
                            capture_output=True, encoding="utf-8", errors="replace", timeout=300)
         decodable = d.returncode == 0
