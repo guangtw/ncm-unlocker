@@ -1,0 +1,13 @@
+# 行尾规范：Windows 批处理必须 CRLF（goto/label 在 LF 下会错乱）
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.ico binary
+*.exe binary
+*.zip binary

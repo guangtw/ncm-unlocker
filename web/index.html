@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NCM Unlocker · 网易云音频解密转换</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff4757'/%3E%3Cstop offset='1' stop-color='%23ff6b81'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='url(%23g)'/%3E%3Cpath d='M26 18v22a8 8 0 1 1-4-6.9V24l-8 2v14' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round' opacity='0'/%3E%3Ctext x='32' y='42' font-size='26' text-anchor='middle' fill='%23fff' font-family='Arial'%3E♪%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 拖拽全屏遮罩 -->
+<div id="dragOverlay" aria-hidden="true">
+  <div class="drag-hint">
+    <svg viewBox="0 0 24 24" width="56" height="56"><path fill="currentColor" d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 2h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1z"/></svg>
+    <p>松开鼠标，添加 .ncm 文件</p>
+  </div>
+</div>
+
+<div class="app">
+  <!-- 顶栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+      </div>
+      <div class="brand-text">
+        <h1>NCM Unlocker</h1>
+        <p>网易云 .ncm 音频 · 纯离线解密转换</p>
+      </div>
+    </div>
+    <div class="top-pills">
+      <span class="pill" id="pillFfmpeg" title="转码依赖检测中…">
+        <span class="dot"></span><span class="pill-text">检测 ffmpeg…</span>
+      </span>
+      <span class="pill pill-privacy" title="所有处理均在本机完成，无任何网络请求">
+        <svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M12 1L3 5v6c0 5.5 3.8 10.7 9 12 5.2-1.3 9-6.5 9-12V5l-9-4zm-1 15l-4-4 1.4-1.4L11 13.2l5.6-5.6L18 9l-7 7z"/></svg>
+        文件不出本机
+      </span>
+    </div>
+  </header>
+
+  <main>
+    <!-- 拖放区 -->
+    <section id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="添加文件">
+      <div class="dz-inner">
+        <div class="dz-icon">
+          <svg viewBox="0 0 24 24" width="44" height="44"><path fill="currentColor" d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+        </div>
+        <div class="dz-title">拖入 <b>.ncm</b> 文件，或点击选择</div>
+        <div class="dz-sub">支持批量 · 纯本地解密 · 无需网易云客户端</div>
+      </div>
+      <input type="file" id="fileInput" multiple accept=".ncm,application/octet-stream" hidden>
+    </section>
+
+    <!-- 控制面板 -->
+    <section class="panel">
+      <div class="ctrl-row">
+        <span class="ctrl-label">输出格式</span>
+        <div class="chips" id="formatChips">
+          <button class="chip active" data-fmt="original" title="解密后按原始音频格式直接输出，零损耗">原格式</button>
+          <button class="chip" data-fmt="mp3" title="MP3 320kbps">MP3</button>
+          <button class="chip" data-fmt="flac" title="FLAC 无损">FLAC</button>
+          <button class="chip" data-fmt="wav" title="WAV 无损">WAV</button>
+          <button class="chip" data-fmt="m4a" title="M4A AAC 320kbps">M4A</button>
+          <button class="chip" data-fmt="ogg" title="OGG Vorbis">OGG</button>
+        </div>
+        <span class="chip-note" id="fmtNote"></span>
+      </div>
+      <div class="ctrl-row">
+        <span class="ctrl-label">输出位置</span>
+        <button class="btn btn-ghost" id="btnDir" title="更换输出文件夹">
+          <svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
+          <span id="dirLabel">更换文件夹…</span>
+        </button>
+        <span class="dir-status" id="dirStatus">默认输出：桌面</span>
+      </div>
+      <div class="ctrl-row">
+        <span class="ctrl-label">选项</span>
+        <label class="check"><input type="checkbox" id="optOverwrite"> 覆盖同名文件</label>
+        <label class="check"><input type="checkbox" id="optSound" checked> 全部完成后提示音</label>
+      </div>
+      <div class="ctrl-row actions">
+        <button class="btn btn-primary" id="btnStart" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+          开始转换
+        </button>
+        <button class="btn btn-ghost" id="btnStop" disabled>
+          <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M6 6h12v12H6z"/></svg>
+          停止
+        </button>
+        <button class="btn btn-ghost" id="btnClear">清空列表</button>
+        <span class="spacer"></span>
+        <span class="queue-count" id="queueCount"></span>
+      </div>
+    </section>
+
+    <!-- 文件队列 -->
+    <section class="queue-wrap">
+      <div id="emptyState" class="empty">
+        <svg viewBox="0 0 24 24" width="52" height="52"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+        <p>队列空空如也</p>
+        <span>把 .ncm 文件拖进上方区域开始</span>
+      </div>
+      <div id="cards" class="cards"></div>
+    </section>
+  </main>
+
+  <!-- 底部状态栏 -->
+  <footer class="statusbar">
+    <div class="sb-progress">
+      <div class="sb-track"><div class="sb-fill" id="globalFill"></div></div>
+      <span class="sb-text" id="globalText">就绪</span>
+    </div>
+    <div class="sb-stats">
+      <span class="stat ok" id="statOk">✓ 0</span>
+      <span class="stat fail" id="statFail">✕ 0</span>
+      <span class="stat time" id="statTime">⏱ 0s</span>
+    </div>
+  </footer>
+</div>
+
+<div id="toasts" class="toasts"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

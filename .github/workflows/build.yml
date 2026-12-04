@@ -1,0 +1,43 @@
+name: Build Windows exe
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: pip install pyinstaller pywebview pycryptodome pillow
+
+      - name: Download bundled ffmpeg (if missing)
+        shell: bash
+        run: |
+          if [ ! -f bundle/ffmpeg.exe ]; then
+            curl -sL -o _ff.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+            python -c "import zipfile; z=zipfile.ZipFile('_ff.zip'); n=[x for x in z.namelist() if x.endswith('bin/ffmpeg.exe')][0]; z.extract(n,'_ff')"
+            mkdir -p bundle
+            find _ff -name ffmpeg.exe -exec mv {} bundle/ffmpeg.exe \;
+            rm -rf _ff _ff.zip
+          fi
+
+      - name: Generate icon
+        run: python make_icon.py
+
+      - name: Build exe
+        run: pyinstaller NCM_Unlocker.spec --noconfirm
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NCM-Unlocker-win64
+          path: dist/NCM Unlocker.exe
+          retention-days: 30

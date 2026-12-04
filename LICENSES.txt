@@ -1,0 +1,36 @@
+NCM Unlocker — 第三方组件许可证说明
+====================================
+
+本程序捆绑以下第三方组件，按其各自许可证分发：
+
+1. FFmpeg (essentials build 9.1)
+   - 许可证: GNU GPL v3 (gyan.dev essentials 构建包含 GPL 组件)
+   - 源代码获取: https://ffmpeg.org/download.html#build-windows
+                 (gyan.dev 构建页提供对应源码与构建脚本)
+   - 本程序仅通过命令行管道调用 ffmpeg 进行音视频转码，
+     未修改其源码，未将其链接进主程序二进制。
+
+2. PyCryptodome
+   - 许可证: BSD-2-Clause
+   - https://www.pycryptodome.org
+
+3. pywebview
+   - 许可证: BSD-3-Clause
+   - https://pywebview.flowrl.com
+
+4. Python 运行时 (CPython 3.14, 经 PyInstaller 打包)
+   - 许可证: PSF License
+   - https://www.python.org
+
+5. Microsoft Visual C++ 运行时 DLL (vcruntime140/msvcp140)
+   - 按 Microsoft 可再发行组件许可随应用程序分发
+   - https://learn.microsoft.com/cpp/redist
+
+6. Microsoft Edge WebView2 Runtime
+   - 不由本程序分发；使用系统已安装的运行时。
+     缺失时程序自动回退到系统默认浏览器。
+
+------------------------------------
+NCM Unlocker 本体：仅供个人学习与格式转换用途。
+解密仅作用于用户本地持有文件的加密容器格式转换，
+请遵守所在地法律及音乐版权方条款。

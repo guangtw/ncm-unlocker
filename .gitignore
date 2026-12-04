@@ -1,0 +1,25 @@
+# 构建产物（经 GitHub Releases 分发，不进仓库）
+build/
+dist/
+
+# 大二进制（超 GitHub 100MB 单文件限制；由 build_exe.bat / CI 自动下载）
+bundle/
+ffmpeg_essentials.zip
+_ff.zip
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 临时/测试产物
+_icon_preview.png
+_verify.*
+*.lock
+ncm-unlocker.lock
+_test_out.*
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
