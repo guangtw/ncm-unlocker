@@ -256,6 +256,12 @@ def main():
         server.shutdown()
     except Exception:
         pass
+    # 清理自己的锁文件（仅当内容是本实例端口）
+    try:
+        if open(LOCK_FILE).read().strip() == str(port):
+            os.unlink(LOCK_FILE)
+    except Exception:
+        pass
     os._exit(0)
 
 
