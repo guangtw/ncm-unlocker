@@ -75,29 +75,88 @@ def _derive_payload(block2: bytes) -> bytes:
     return payload
 
 
+# 音频容器魔数 → (流内偏移, 魔数, 校验类型)
+_CONTAINERS = [
+    (0, b"ID3\x03", "id3"),
+    (0, b"ID3\x02", "id3"),
+    (0, b"ID3\x04", "id3"),
+    (0, b"fLaC", "flac"),
+    (0, b"RIFF", "riff"),
+    (0, b"OggS", "ogg"),
+    (4, b"ftyp", "ftyp"),
+]
+
+
 def _find_audio_offset(ct: bytes, T: bytes):
-    """全文件扫描音频起点：target = ID3 头 ^ 前 6 字节 keystream，
-    二次校验 size 字段 + MPEG 帧同步。兼容无封面文件。"""
-    ks6 = keystream(T, 6)
-    ks10 = keystream(T, 10)
+    """全文件扫描音频起点：解密后匹配常见音频容器魔数。
+    覆盖 ID3v2.2/3/4(MP3)、fLaC(FLAC，含沉浸环绕声等无损音档)、
+    RIFF/WAVE、OggS、ftyp(M4A)；均无命中时回退裸 MPEG 帧同步。
+    keystream 从音频起点 p=0 起、与绝对偏移无关，故可用固定模式扫描。"""
+    _ks = bytearray()
+
+    def ks_at(n):
+        """按需扩展 keystream 缓存（逐字节纯函数，周期 256）"""
+        while len(_ks) < n:
+            p = len(_ks)
+            r9 = (p + 1) & 0xFF
+            A = T[r9]
+            B = T[(r9 + A) & 0xFF]
+            _ks.append(T[(A + B) & 0xFF])
+        return _ks
+
+    def dec(pos, i):
+        return ct[pos + i] ^ ks_at(i + 1)[i]
+
+    def valid_id3(pos):
+        head = bytes(dec(pos, i) for i in range(10))
+        if head[4] != 0 or head[5] != 0:
+            return False
+        size = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) | \
+               ((head[8] & 0x7F) << 7) | (head[9] & 0x7F)
+        return size < 0x1000000
+
+    def valid_flac(pos):
+        # fLaC + 首个元数据块: type=0(STREAMINFO), length < 1MB
+        t = dec(pos, 4)
+        ln = (dec(pos, 5) << 16) | (dec(pos, 6) << 8) | dec(pos, 7)
+        return (t & 0x7F) == 0 and ln < 0x1000000
+
+    def valid_riff(pos):
+        return bytes(dec(pos, i) for i in range(8, 12)) == b"WAVE"
+
+    def valid_ftyp(pos):
+        brand = bytes(dec(pos, i) for i in range(8, 12))
+        return brand in (b"M4A ", b"MP41", b"MP42", b"isom", b"iso2",
+                         b"iso4", b"iso6", b"mp41", b"mp42", b"avc1", b"dash")
+
+    validators = {"id3": valid_id3, "flac": valid_flac, "riff": valid_riff,
+                  "ogg": lambda p: True, "ftyp": valid_ftyp}
+
     best = None
-    for ver in (0x03, 0x02):
-        target = bytes(a ^ b for a, b in zip(b"ID3" + bytes([ver, 0, 0]), ks6))
+    for off, magic, kind in _CONTAINERS:
+        n = off + len(magic)
+        ks = ks_at(n)
+        target = bytes(a ^ b for a, b in zip(magic, ks[off:n]))
         pos = ct.find(target, 0x8E)
         while pos >= 0:
-            head = bytes(ct[pos + i] ^ ks10[i] for i in range(10))
-            size = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) | \
-                   ((head[8] & 0x7F) << 7) | (head[9] & 0x7F)
-            p = 10 + size
-            if size < 0x1000000 and pos + p + 2 <= len(ct):
-                ks = keystream(T, p + 2)
-                b0 = ct[pos + p] ^ ks[p]
-                b1 = ct[pos + p + 1] ^ ks[p + 1]
-                if b0 == 0xFF and (b1 & 0xE0) == 0xE0:
-                    if best is None or pos < best:
-                        best = pos
+            if validators[kind](pos) and (best is None or pos < best):
+                best = pos
             pos = ct.find(target, pos + 1)
-    return best
+    if best is not None:
+        return best
+
+    # 回退：裸 MPEG 帧同步（无 ID3 头的 MP3 裸流），校验帧头合法性
+    for s in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2", b"\xff\xfa"):
+        pos = ct.find(s, 0x8E)
+        cnt = 0
+        while pos >= 0 and cnt < 64:
+            b1 = dec(pos, 1)
+            if (b1 >> 3) & 3 and (b1 >> 1) & 3 and \
+               (b1 >> 4) & 0x0F not in (0, 0x0F) and (b1 >> 6) & 3 != 3:
+                return pos
+            cnt += 1
+            pos = ct.find(s, pos + 1)
+    return None
 
 
 def decrypt_bytes(ct: bytes) -> tuple[bytes, int]:
@@ -112,7 +171,7 @@ def decrypt_bytes(ct: bytes) -> tuple[bytes, int]:
         raise NcmError(f"解密过程异常: {e}") from e
     F = _find_audio_offset(ct, T)
     if F is None:
-        raise NcmError("未找到音频数据（ID3 头校验失败）")
+        raise NcmError("未找到音频数据（容器魔数校验失败）")
     ks = keystream(T, len(ct) - F)
     plain = bytes(a ^ b for a, b in zip(ct[F:], ks))
     if len(plain) < 1024:
