@@ -18,16 +18,27 @@ jobs:
       - name: Install dependencies
         run: pip install pyinstaller pywebview pycryptodome pillow
 
-      - name: Download bundled ffmpeg (if missing)
+      - name: Download bundled ffmpeg (multi-source + verify)
         shell: bash
         run: |
           if [ ! -f bundle/ffmpeg.exe ]; then
-            curl -sL -o _ff.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
-            python -c "import zipfile; z=zipfile.ZipFile('_ff.zip'); n=[x for x in z.namelist() if x.endswith('bin/ffmpeg.exe')][0]; z.extract(n,'_ff')"
             mkdir -p bundle
+            ok=0
+            for url in \
+              "https://github.com/guangtw/ncm-unlocker/releases/download/v1.0.0/ffmpeg-essentials.zip" \
+              "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"; do
+              echo "Trying $url"
+              curl -sL --retry 3 --retry-delay 5 -o _ff.zip "$url" || continue
+              if python -c "import zipfile; z=zipfile.ZipFile('_ff.zip'); n=[x for x in z.namelist() if x.endswith('bin/ffmpeg.exe')][0]; z.extract(n,'_ff')" 2>/dev/null; then
+                ok=1; break
+              fi
+            done
+            [ "$ok" = "1" ] || { echo "::error::ffmpeg 下载失败（所有源）"; exit 1; }
             find _ff -name ffmpeg.exe -exec mv {} bundle/ffmpeg.exe \;
             rm -rf _ff _ff.zip
           fi
+          # 可执行性校验：确保不是损坏/非可执行文件
+          bundle/ffmpeg.exe -version >/dev/null 2>&1 || { echo "::error::ffmpeg 不可执行"; exit 1; }
 
       - name: Generate icon
         run: python make_icon.py
