@@ -375,8 +375,15 @@ def transcode(data: bytes, src_fmt: str, dst_fmt: str, ffmpeg: str) -> bytes:
         cmd += args + ["-y", out_path]
         r = subprocess.run(cmd, input=data, capture_output=True, timeout=600)
         if r.returncode != 0:
-            err = r.stderr.decode("utf-8", "replace")[-300:]
-            raise NcmError(f"转码失败: {err}")
+            err = r.stderr.decode("utf-8", "replace")
+            if "no decoder found" in err or "Decoder (codec" in err:
+                raise NcmError(
+                    "该音档为专有沉浸式音频编码（如 Audio Vivid / av3a 全景声），"
+                    "ffmpeg 无对应解码器，无法转码为其他格式。"
+                    "请选「原格式」输出：文件已完整还原，"
+                    "可用支持该编码的播放器（如网易云音乐）播放。"
+                )
+            raise NcmError(f"转码失败: {err[-300:]}")
         with open(out_path, "rb") as f:
             return f.read()
     finally:
