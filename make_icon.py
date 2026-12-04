@@ -49,4 +49,5 @@ if __name__ == "__main__":
     imgs = [make_icon(s) for s in sizes]
     imgs[-1].save(os.path.join(HERE, "app.ico"), format="ICO",
                   sizes=[(s, s) for s in sizes], append_images=imgs[:-1])
-    print("app.ico 已生成")
+    # CI runner 控制台可能非 UTF-8，保持 ASCII 输出
+    print("app.ico generated")
