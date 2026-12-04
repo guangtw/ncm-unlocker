@@ -84,7 +84,65 @@ _CONTAINERS = [
     (0, b"RIFF", "riff"),
     (0, b"OggS", "ogg"),
     (4, b"ftyp", "ftyp"),
+    (0, b"FORM", "aiff"),                      # AIFF
+    (0, bytes.fromhex("1a45dfa3"), "mkv"),    # Matroska/WebM
+    (0, b"wvpk", "wv"),                        # WavPack
 ]
+
+
+def _cover_end_candidates(ct: bytes):
+    """封面/元数据段结束位置 → 音频起点候选（供 ffmpeg 探测兑底）"""
+    cands = []
+    i = ct.find(b"\xff\xd8\xff", 0x8E)          # JPEG SOI
+    while i >= 0 and len(cands) < 8:
+        e = ct.find(b"\xff\xd9", i + 2)
+        if e > 0:
+            cands.append(e + 2)
+        i = ct.find(b"\xff\xd8\xff", i + 1)
+    i = ct.find(b"\x89PNG", 0x8E)               # PNG IEND
+    while i >= 0 and len(cands) < 12:
+        e = ct.find(b"IEND", i)
+        if e > 0:
+            cands.append(e + 8)
+        i = ct.find(b"\x89PNG", i + 1)
+    ln = int.from_bytes(ct[0x8E:0x92], "little")  # RUPC 段结束
+    if 0 < ln < 0x100000:
+        cands.append(0x92 + ln)
+    return sorted({c for c in cands if 0 < c < len(ct) - 64})
+
+
+def _probe_fallback(ct: bytes, T: bytes):
+    """兑底：魔数全失配时，在封面/元数据结束候选处用 ffmpeg 探测解密流。
+    覆盖未来可能出现的未知容器。返回偏移或 None。"""
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        return None
+    import tempfile, subprocess, os
+    ks = keystream(T, 8192)
+    for pos in _cover_end_candidates(ct):
+        head = bytes(ct[pos + i] ^ ks[i] for i in range(8192))
+        if len(set(head[:256])) < 4:            # 全零/重复垃圾跳过
+            continue
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as f:
+                f.write(head)
+                tmp = f.name
+        except OSError:
+            continue
+        try:
+            r = subprocess.run([ffmpeg, "-v", "error", "-i", tmp,
+                                "-f", "null", "-"],
+                               capture_output=True, timeout=30)
+            if r.returncode == 0:
+                return pos
+        except Exception:
+            pass
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    return None
 
 
 def _find_audio_offset(ct: bytes, T: bytes):
@@ -129,8 +187,12 @@ def _find_audio_offset(ct: bytes, T: bytes):
         return brand in (b"M4A ", b"MP41", b"MP42", b"isom", b"iso2",
                          b"iso4", b"iso6", b"mp41", b"mp42", b"avc1", b"dash")
 
+    def valid_aiff(pos):
+        return bytes(dec(pos, i) for i in range(8, 12)) == b"AIFF"
+
     validators = {"id3": valid_id3, "flac": valid_flac, "riff": valid_riff,
-                  "ogg": lambda p: True, "ftyp": valid_ftyp}
+                  "ogg": lambda p: True, "ftyp": valid_ftyp,
+                  "aiff": valid_aiff, "mkv": lambda p: True, "wv": lambda p: True}
 
     best = None
     for off, magic, kind in _CONTAINERS:
@@ -139,8 +201,10 @@ def _find_audio_offset(ct: bytes, T: bytes):
         target = bytes(a ^ b for a, b in zip(magic, ks[off:n]))
         pos = ct.find(target, 0x8E)
         while pos >= 0:
-            if validators[kind](pos) and (best is None or pos < best):
-                best = pos
+            # 魔数在流内 off 处 → 音频起点 = 命中位置 - off
+            start = pos - off
+            if start >= 0x8E and validators[kind](start) and (best is None or start < best):
+                best = start
             pos = ct.find(target, pos + 1)
     if best is not None:
         return best
@@ -156,7 +220,9 @@ def _find_audio_offset(ct: bytes, T: bytes):
                 return pos
             cnt += 1
             pos = ct.find(s, pos + 1)
-    return None
+
+    # 终极兑底：ffmpeg 探测封面/元数据结束后的解密流
+    return _probe_fallback(ct, T)
 
 
 def decrypt_bytes(ct: bytes) -> tuple[bytes, int]:
@@ -243,7 +309,7 @@ def detect_audio_format(data: bytes) -> str:
         return "wav"
     if data[:4] == b"OggS":
         return "ogg"
-    if data[4:8] == b"ftypM4A" or data[4:8] == b"ftypMP4" or data[4:12] == bytes.fromhex("0000000000000000"):
+    if data[4:8] == b"ftyp":          # MP4 族 (m4a/mp4): size(4) + ftyp
         return "m4a"
     return "unknown"
 

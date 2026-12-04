@@ -250,16 +250,19 @@ def main():
             server.shutdown()
         return
     _open_ui(url)
-    # 保持进程（pywebview/浏览器提示窗已阻塞返回时不会走到这里）
+    # 用户已结束交互 → 关闭服务并退出进程（杜绝后台残留占用 exe）
+    _log("[NCM Unlocker] 退出")
     try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        _log("\n[NCM Unlocker] 退出")
         server.shutdown()
+    except Exception:
+        pass
+    os._exit(0)
 
 
 def _open_ui(url):
-    """优先原生窗口（pywebview），回退浏览器+提示窗"""
+    """阻塞直到用户结束交互：
+    原生窗口模式 → 窗口关闭即返回；浏览器模式 → 提示窗关闭即返回。
+    返回后调用方应关闭服务并退出进程（绝不后台残留）。"""
     try:
         import webview
         webview.create_window(
@@ -291,7 +294,13 @@ def _open_ui(url):
                   font=("Microsoft YaHei UI", 9, "bold"),
                   padx=18, pady=4).pack(pady=16)
         root.mainloop()
+        return
     except Exception:
+        pass
+    # 无 tkinter 兑底：常驻直到 Ctrl+C
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
         pass
 
 
